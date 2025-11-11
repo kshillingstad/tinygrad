@@ -1,0 +1,93 @@
+version: '3.8'
+
+services:
+  gpu-test:
+    build: .
+    container_name: tinygrad-gpu-test
+    environment:
+      - DEBUG=2
+      - NV_NAK=1
+      - NV=1
+      - NVIDIA_VISIBLE_DEVICES=all
+      - NVIDIA_DRIVER_CAPABILITIES=all
+    devices:
+      # Standard GPU devices
+      - /dev/dri:/dev/dri
+      
+      # NVIDIA devices (if they exist)
+      # Note: These may not exist with tinygrad's eGPU setup
+      - /dev/nvidiactl:/dev/nvidiactl
+      - /dev/nvidia-uvm:/dev/nvidia-uvm
+      - /dev/nvidia0:/dev/nvidia0
+      - /dev/nvidia1:/dev/nvidia1
+      
+      # Vulkan devices
+      - /dev/vulkan:/dev/vulkan
+      
+      # TinyGPU devices (theoretical - may not exist yet)
+      - /dev/tinygpu0:/dev/tinygpu0
+      
+    volumes:
+      # Mount entire /dev to catch any devices we missed
+      - /dev:/host-dev:ro
+      
+      # Mount system libraries that might be needed
+      - /usr/lib/x86_64-linux-gnu:/host-lib:ro
+      - /lib/x86_64-linux-gnu:/host-lib64:ro
+    
+    privileged: true
+    
+    # Override to enable interactive debugging if needed
+    # command: /bin/bash
+    
+    # Auto-remove container after execution
+    restart: "no"
+
+  # Alternative test with different approach
+  gpu-test-minimal:
+    image: python:3.11
+    container_name: tinygrad-minimal-test
+    environment:
+      - DEBUG=2
+      - NV_NAK=1
+      - NV=1
+    devices:
+      - /dev/dri:/dev/dri
+    volumes:
+      - /dev:/dev
+      - .:/workspace
+    working_dir: /workspace
+    privileged: true
+    command: |
+      bash -c "
+        echo '=== Minimal GPU Detection Test ===' &&
+        pip install tinygrad &&
+        echo 'Available devices in /dev:' &&
+        ls -la /dev | grep -E '(gpu|nvidia|dri|vulkan|tinygpu)' &&
+        echo 'Testing tinygrad device detection:' &&
+        python3 -c 'from tinygrad import Device; print(\"Devices:\", list(Device._devices.keys()))' &&
+        echo 'Testing NVIDIA backend:' &&
+        timeout 30 python3 -c 'DEBUG=2 NV_NAK=1 NV=1 from tinygrad import Device; Device(\"NV\")' || echo 'NVIDIA backend failed (expected)'
+      "
+    restart: "no"
+
+  # Test with NVIDIA runtime (if available)
+  gpu-test-nvidia-runtime:
+    image: nvidia/cuda:12.6-runtime-ubuntu24.04
+    container_name: tinygrad-nvidia-runtime-test
+    runtime: nvidia
+    environment:
+      - DEBUG=2
+      - NV_NAK=1
+      - NV=1
+      - NVIDIA_VISIBLE_DEVICES=all
+      - NVIDIA_DRIVER_CAPABILITIES=all
+    command: |
+      bash -c "
+        echo '=== NVIDIA Runtime Test ===' &&
+        nvidia-smi || echo 'nvidia-smi failed' &&
+        apt-get update && apt-get install -y python3 python3-pip &&
+        pip3 install tinygrad &&
+        python3 -c 'from tinygrad import Device; print(\"Devices:\", list(Device._devices.keys()))'
+      "
+    restart: "no"
